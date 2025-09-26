@@ -58,6 +58,39 @@ bool lastButtonStates[4] = {false, false, false, false};
 unsigned long buttonPressTime[4] = {0, 0, 0, 0};
 const unsigned long BUTTON_FLASH_DURATION = 200; // ms
 
+// 'arrow_16px', 16x16px
+const unsigned char epd_bitmap_arrow_16px [] PROGMEM = {
+	0x01, 0x80, 0x02, 0x40, 0x05, 0xa0, 0x0b, 0xd0, 0x17, 0xe8, 0x2f, 0xf4, 0x5e, 0x7a, 0xb9, 0x9d, 
+	0xb5, 0xad, 0x4d, 0xb2, 0x34, 0x2c, 0x05, 0xa0, 0x05, 0xa0, 0x05, 0xa0, 0x02, 0x40, 0x01, 0x80
+};
+// 'arrow_24px', 24x24px
+const unsigned char epd_bitmap_arrow_24px [] PROGMEM = {
+	0x00, 0x18, 0x00, 0x00, 0x24, 0x00, 0x00, 0x42, 0x00, 0x00, 0x99, 0x00, 0x01, 0x3c, 0x80, 0x02, 
+	0x7e, 0x40, 0x04, 0xff, 0x20, 0x09, 0xff, 0x90, 0x13, 0xe7, 0xc8, 0x27, 0xdb, 0xe4, 0x4f, 0xbd, 
+	0xf2, 0x9f, 0x3c, 0xf9, 0xbe, 0x3c, 0x7d, 0xbc, 0xbd, 0x3d, 0x99, 0xa5, 0x99, 0x42, 0x99, 0x42, 
+	0x3c, 0xbd, 0x3c, 0x00, 0xbd, 0x00, 0x00, 0xbd, 0x00, 0x00, 0xbd, 0x00, 0x00, 0x99, 0x00, 0x00, 
+	0x42, 0x00, 0x00, 0x24, 0x00, 0x00, 0x18, 0x00
+};
+// 'arrow_30px', 30x30px
+const unsigned char epd_bitmap_arrow_30px [] PROGMEM = {
+	0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x80, 0x00, 0x00, 0x08, 0x40, 0x00, 0x00, 0x13, 0x20, 0x00, 
+	0x00, 0x27, 0x90, 0x00, 0x00, 0x4f, 0xc8, 0x00, 0x00, 0x9f, 0xe4, 0x00, 0x01, 0x3f, 0xf2, 0x00, 
+	0x02, 0x7f, 0xf9, 0x00, 0x04, 0xfc, 0xfc, 0x80, 0x09, 0xfb, 0x7e, 0x40, 0x13, 0xf7, 0xbf, 0x20, 
+	0x27, 0xef, 0xdf, 0x90, 0x4f, 0xcf, 0xcf, 0xc8, 0x9f, 0x8f, 0xc7, 0xe4, 0xbf, 0x2f, 0xd3, 0xf4, 
+	0xbe, 0x6f, 0xd9, 0xf4, 0x9c, 0xac, 0xd4, 0xe4, 0x41, 0x2b, 0x52, 0x08, 0x3e, 0x27, 0x91, 0xf0, 
+	0x00, 0x2f, 0xd0, 0x00, 0x00, 0x2f, 0xd0, 0x00, 0x00, 0x2f, 0xd0, 0x00, 0x00, 0x2f, 0xd0, 0x00, 
+	0x00, 0x2f, 0xd0, 0x00, 0x00, 0x27, 0x90, 0x00, 0x00, 0x13, 0x20, 0x00, 0x00, 0x08, 0x40, 0x00, 
+	0x00, 0x04, 0x80, 0x00, 0x00, 0x03, 0x00, 0x00
+};
+
+// Array of all bitmaps for convenience. (Total bytes used to store images in PROGMEM = 288)
+const int epd_bitmap_allArray_LEN = 3;
+const unsigned char* epd_bitmap_allArray[3] = {
+	epd_bitmap_arrow_16px,
+	epd_bitmap_arrow_24px,
+	epd_bitmap_arrow_30px
+};
+
 void setup() {
   display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   display.clearDisplay();
@@ -81,7 +114,10 @@ void loop() {
 
   // Spawn new arrow
   if (now - lastSpawn > SPAWN_INTERVAL) {
-    pushArrow((ArrowDirection)random(4)); // random direction
+    // Cycle through different arrow types: LEFT (16px), DOWN (24px), UP (30px), RIGHT (geometric)
+    static int arrowType = 0;
+    pushArrow((ArrowDirection)arrowType);
+    arrowType = (arrowType + 1) % 4; // cycle through 0-3
     lastSpawn = now;
   }
 
@@ -97,6 +133,15 @@ void loop() {
 
   // Draw frame
   display.clearDisplay();
+  
+  // TEMPORARY: Draw all arrows statically next to each other
+  drawLeftArrow(ARROW_X_LEFT, SCREEN_HEIGHT / 2);
+  drawDownArrow(ARROW_X_DOWN, SCREEN_HEIGHT / 2);
+  drawUpArrow(ARROW_X_UP, SCREEN_HEIGHT / 2);
+  drawRightArrow(ARROW_X_RIGHT, SCREEN_HEIGHT / 2);
+  
+  // Original animation code (commented out temporarily)
+  /*
   for (int i = 0; i < MAX_ARROWS; i++) {
     if (arrows[i].active) {
       switch (arrows[i].direction) {
@@ -115,6 +160,7 @@ void loop() {
       }
     }
   }
+  */
   
   // Draw button press indicators
   drawButtonIndicators();
@@ -153,51 +199,15 @@ void pushArrow(ArrowDirection direction) {
 }
 
 void drawUpArrow(int x, int y) {
-  display.fillTriangle(
-    x, y,
-    x - ARROW_HALF_W, y + ARROW_HEAD_H,
-    x + ARROW_HALF_W, y + ARROW_HEAD_H,
-    WHITE
-  );
-  display.fillRect(
-    x - (ARROW_SHAFT_W / 2),
-    y + ARROW_HEAD_H,
-    ARROW_SHAFT_W,
-    ARROW_SHAFT_H,
-    WHITE
-  );
+  display.drawBitmap(x - 15, y, epd_bitmap_arrow_30px, 30, 30, WHITE);
 }
 
 void drawDownArrow(int x, int y) {
-  display.fillTriangle(
-    x, y + ARROW_TOTAL_H,
-    x - ARROW_HALF_W, y + ARROW_TOTAL_H - ARROW_HEAD_H,
-    x + ARROW_HALF_W, y + ARROW_TOTAL_H - ARROW_HEAD_H,
-    WHITE
-  );
-  display.fillRect(
-    x - (ARROW_SHAFT_W / 2),
-    y,
-    ARROW_SHAFT_W,
-    ARROW_SHAFT_H,
-    WHITE
-  );
+  display.drawBitmap(x - 12, y, epd_bitmap_arrow_24px, 24, 24, WHITE);
 }
 
 void drawLeftArrow(int x, int y) {
-  display.fillTriangle(
-    x - ARROW_TOTAL_H, y,
-    x - ARROW_TOTAL_H + ARROW_HEAD_H, y - ARROW_HALF_W,
-    x - ARROW_TOTAL_H + ARROW_HEAD_H, y + ARROW_HALF_W,
-    WHITE
-  );
-  display.fillRect(
-    x - ARROW_TOTAL_H + ARROW_HEAD_H,
-    y - (ARROW_SHAFT_W / 2),
-    ARROW_SHAFT_H,
-    ARROW_SHAFT_W,
-    WHITE
-  );
+  display.drawBitmap(x - 8, y, epd_bitmap_arrow_16px, 16, 16, WHITE);
 }
 
 void drawRightArrow(int x, int y) {
