@@ -14,9 +14,9 @@
 #include "pins.h"
 #include <I2S.h>
 
-#define clock 27 // BCLK
-#define frame 28 // LRC
-#define data 26 // DIN
+#define data 2 // D8; DIN
+#define clock 4 // D9; BCLK
+#define frame 3 // D10; LRC
 #define amplitude 10000.0
 #define sample_rate 22050.0
 #define sample_bits 16
