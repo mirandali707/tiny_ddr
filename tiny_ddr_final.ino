@@ -20,6 +20,10 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire);
 volatile DDRArrow currentArrow = ARROW_UP;
 volatile bool arrowUpdatePending = false;
 
+// Arrow motion parameters
+const float ARROW_SPEED_PX_PER_SEC = 30.0f;   // vertical speed for all arrows
+const int   MAX_ONSCREEN_ARROWS    = 16;      // size of arrow buffer on OLED core
+
 // Alias generated arrays to match amp_play_bach naming
 #define pitches bach_pitches
 #define notes   bach_notes
@@ -102,6 +106,27 @@ static void updateFSRLEDs() {
 #ifdef ARDUINO_ARCH_RP2040
 // Second core entry: dedicated OLED update loop
 void core1_entry() {
+  struct MovingArrow {
+    DDRArrow type;
+    float    y;
+    bool     active;
+  };
+
+  static MovingArrow arrows[MAX_ONSCREEN_ARROWS];
+
+  auto spawnArrow = [&](DDRArrow a) {
+    // Find a free slot
+    for (int i = 0; i < MAX_ONSCREEN_ARROWS; ++i) {
+      if (!arrows[i].active) {
+        arrows[i].type   = a;
+        // Start centered at bottom of the screen
+        arrows[i].y      = SCREEN_HEIGHT - 24 / 2;
+        arrows[i].active = true;
+        break;
+      }
+    }
+  };
+
   // Initialize OLED display on core 1
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     while (true) {
@@ -111,28 +136,54 @@ void core1_entry() {
   display.clearDisplay();
   display.display();
 
+  unsigned long lastFrameMs = millis();
+
   for (;;) {
+    // Check for newly requested arrows from core 0
     if (arrowUpdatePending) {
       DDRArrow a = currentArrow;
       arrowUpdatePending = false;
-
-      display.clearDisplay();
-
-      // Always draw receptors at the top of the screen in their columns
-      drawReceptor24(ARROW24_LEFT,  ARROW_COL_LEFT_X,  RECEPTOR_CENTER_Y);
-      drawReceptor24(ARROW24_DOWN,  ARROW_COL_DOWN_X,  RECEPTOR_CENTER_Y);
-      drawReceptor24(ARROW24_UP,    ARROW_COL_UP_X,    RECEPTOR_CENTER_Y);
-      drawReceptor24(ARROW24_RIGHT, ARROW_COL_RIGHT_X, RECEPTOR_CENTER_Y);
-
-      // Draw the current arrow in its appropriate column
-      Arrow24Direction dir = mapArrow(a);
-      int arrowX = columnXForArrow(a);
-      int arrowY = SCREEN_HEIGHT / 2;
-      drawArrow24(dir, arrowX, arrowY);
-
-      display.display();
+      spawnArrow(a);
     }
-    delay(1); // yield to other tasks
+
+    unsigned long nowMs = millis();
+    float dt = (nowMs - lastFrameMs) / 1000.0f;
+    if (dt < 0.0f) dt = 0.0f;
+    // Clamp dt to avoid giant jumps if something stalls
+    if (dt > 0.05f) dt = 0.05f; // ~20 FPS minimum
+    lastFrameMs = nowMs;
+
+    // Update arrow positions and cull those that moved off-screen
+    for (int i = 0; i < MAX_ONSCREEN_ARROWS; ++i) {
+      if (!arrows[i].active) continue;
+      arrows[i].y -= ARROW_SPEED_PX_PER_SEC * dt; // move upward
+      // Consider arrow off-screen once its center is past the top
+      if (arrows[i].y < -24 / 2) {
+        arrows[i].active = false;
+      }
+    }
+
+    // Render frame
+    display.clearDisplay();
+
+    // Always draw receptors at the top of the screen in their columns
+    drawReceptor24(ARROW24_LEFT,  ARROW_COL_LEFT_X,  RECEPTOR_CENTER_Y);
+    drawReceptor24(ARROW24_DOWN,  ARROW_COL_DOWN_X,  RECEPTOR_CENTER_Y);
+    drawReceptor24(ARROW24_UP,    ARROW_COL_UP_X,    RECEPTOR_CENTER_Y);
+    drawReceptor24(ARROW24_RIGHT, ARROW_COL_RIGHT_X, RECEPTOR_CENTER_Y);
+
+    // Draw all active moving arrows
+    for (int i = 0; i < MAX_ONSCREEN_ARROWS; ++i) {
+      if (!arrows[i].active) continue;
+      Arrow24Direction dir = mapArrow(arrows[i].type);
+      int arrowX = columnXForArrow(arrows[i].type);
+      int arrowY = (int)(arrows[i].y + 0.5f);
+      drawArrow24(dir, arrowX, arrowY);
+    }
+
+    display.display();
+
+    delay(16); // ~60 FPS
   }
 }
 #endif
