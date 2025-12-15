@@ -25,12 +25,13 @@ volatile bool arrowUpdatePending = false;
 volatile uint8_t fsrPressedMask = 0;
 
 // Game stage shared between cores:
-// 0 = start screen, 1 = "ready?", 2 = "here we go!", 3 = playing.
+// 0 = start screen, 1 = "ready?", 2 = "here we go!", 3 = playing, 4 = end screen.
 enum GameStage : uint8_t {
   STAGE_START = 0,
   STAGE_READY = 1,
   STAGE_GO    = 2,
-  STAGE_PLAYING = 3
+  STAGE_PLAYING = 3,
+  STAGE_END   = 4
 };
 volatile GameStage gameStage = STAGE_START;
 
@@ -226,6 +227,14 @@ void core1_entry() {
         int16_t y = (SCREEN_HEIGHT - (int16_t)bh) / 2;
         display.setCursor(x, y);
         display.print(msg);
+      } else if (stageSnapshot == STAGE_END) {
+        const char *msg = "the end";
+        display.setTextSize(2);
+        display.getTextBounds(msg, 0, 0, &bx, &by, &bw, &bh);
+        int16_t x = (SCREEN_WIDTH - (int16_t)bw) / 2;
+        int16_t y = (SCREEN_HEIGHT - (int16_t)bh) / 2;
+        display.setCursor(x, y);
+        display.print(msg);
       }
 
       display.display();
@@ -360,6 +369,18 @@ void setup() {
 void loop() {
   // One-time wait for any pad press and intro screens before starting the game and music.
   static bool hasStarted = false;
+  static bool songFinished = false;
+
+  // If the song has already finished once, keep showing the end screen and
+  // don't replay the music.
+  if (songFinished) {
+    gameStage = STAGE_END;
+    // Let the player still stomp on pads for LEDs, but no audio or arrows.
+    updateFSRLEDs();
+    delay(20);
+    return;
+  }
+
   if (!hasStarted) {
     // First, wait until any key is pressed on the pad.
     while (true) {
@@ -440,4 +461,9 @@ void loop() {
       }
     }
   }
+
+  // Once we've played through all the notes, mark the song as finished
+  // so we don't replay it, and show the end screen on the OLED.
+  songFinished = true;
+  gameStage = STAGE_END;
 }
