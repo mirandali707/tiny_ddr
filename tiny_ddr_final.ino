@@ -20,10 +20,6 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire);
 volatile DDRArrow currentArrow = ARROW_UP;
 volatile bool arrowUpdatePending = false;
 
-// Arrow motion parameters
-const float ARROW_SPEED_PX_PER_SEC = 30.0f;   // vertical speed for all arrows
-const int   MAX_ONSCREEN_ARROWS    = 16;      // size of arrow buffer on OLED core
-
 // Alias generated arrays to match amp_play_bach naming
 #define pitches bach_pitches
 #define notes   bach_notes
@@ -34,6 +30,15 @@ const int   MAX_ONSCREEN_ARROWS    = 16;      // size of arrow buffer on OLED co
 #define sample_bits 16
 #define notes_length 138
 #define note_length 0.18
+
+// Arrow motion parameters
+const float ARROW_LEAD_NOTES        = 2.0f;   // how many note durations it takes an arrow to travel
+const int   MAX_ONSCREEN_ARROWS     = 8;      // size of arrow buffer on OLED core
+const int   ARROW_START_CENTER_Y    = SCREEN_HEIGHT - 24 / 2;
+const int   ARROW_TRAVEL_PIXELS     = ARROW_START_CENTER_Y - RECEPTOR_CENTER_Y;
+const float ARROW_TRAVEL_TIME_SEC   = ARROW_LEAD_NOTES * note_length;
+const float ARROW_SPEED_PX_PER_SEC  = (float)ARROW_TRAVEL_PIXELS / ARROW_TRAVEL_TIME_SEC; // vertical speed
+
 I2S i2s(OUTPUT);
 
 // NeoPixel setup (4 pixels: up, left, down, right)
@@ -120,7 +125,7 @@ void core1_entry() {
       if (!arrows[i].active) {
         arrows[i].type   = a;
         // Start centered at bottom of the screen
-        arrows[i].y      = SCREEN_HEIGHT - 24 / 2;
+        arrows[i].y      = ARROW_START_CENTER_Y;
         arrows[i].active = true;
         break;
       }
@@ -230,8 +235,11 @@ void loop() {
     duration = note_length;
     tend = t+duration;
 
-    // Signal the arrow for this note to the OLED core
-    DDRArrow arr = (note < (int)BACH_ARROW_COUNT) ? (DDRArrow)bach_arrows[note] : ARROW_UP;
+    // Signal (on a lead) the arrow whose note will happen ARROW_LEAD_NOTES later.
+    // This way, by the time that note starts, its arrow has reached the receptor.
+    int leadNotes = (int)ARROW_LEAD_NOTES;
+    int arrowNoteIndex = note + leadNotes;
+    DDRArrow arr = (arrowNoteIndex < (int)BACH_ARROW_COUNT) ? (DDRArrow)bach_arrows[arrowNoteIndex] : ARROW_UP;
     currentArrow = arr;
     arrowUpdatePending = true;
 
