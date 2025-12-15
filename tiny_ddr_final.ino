@@ -50,6 +50,17 @@ static Arrow24Direction mapArrow(DDRArrow a) {
   }
 }
 
+// Map DDRArrow to its column center X coordinate
+static int columnXForArrow(DDRArrow a) {
+  switch (a) {
+    case ARROW_LEFT:  return ARROW_COL_LEFT_X;
+    case ARROW_DOWN:  return ARROW_COL_DOWN_X;
+    case ARROW_UP:    return ARROW_COL_UP_X;
+    case ARROW_RIGHT: return ARROW_COL_RIGHT_X;
+    default:          return SCREEN_WIDTH / 2;
+  }
+}
+
 // Poll FSRs and light corresponding NeoPixels.
 // NeoPixel order: 0=up, 1=left, 2=down, 3=right.
 static void updateFSRLEDs() {
@@ -106,7 +117,19 @@ void core1_entry() {
       arrowUpdatePending = false;
 
       display.clearDisplay();
-      drawArrow24(mapArrow(a), SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
+
+      // Always draw receptors at the top of the screen in their columns
+      drawReceptor24(ARROW24_LEFT,  ARROW_COL_LEFT_X,  RECEPTOR_CENTER_Y);
+      drawReceptor24(ARROW24_DOWN,  ARROW_COL_DOWN_X,  RECEPTOR_CENTER_Y);
+      drawReceptor24(ARROW24_UP,    ARROW_COL_UP_X,    RECEPTOR_CENTER_Y);
+      drawReceptor24(ARROW24_RIGHT, ARROW_COL_RIGHT_X, RECEPTOR_CENTER_Y);
+
+      // Draw the current arrow in its appropriate column
+      Arrow24Direction dir = mapArrow(a);
+      int arrowX = columnXForArrow(a);
+      int arrowY = SCREEN_HEIGHT / 2;
+      drawArrow24(dir, arrowX, arrowY);
+
       display.display();
     }
     delay(1); // yield to other tasks
