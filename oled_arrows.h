@@ -43,6 +43,15 @@ const unsigned char epd_bitmap_FINAL_RECEPTOR [] PROGMEM = {
 	0x42, 0x00, 0x00, 0x24, 0x00, 0x00, 0x18, 0x00
 };
 
+// 'FILLED_RECEPTOR', 24x24px
+const unsigned char epd_bitmap_FILLED_RECEPTOR [] PROGMEM = {
+	0x00, 0x18, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x7e, 0x00, 0x00, 0xff, 0x00, 0x01, 0xff, 0x80, 0x03, 
+	0xff, 0xc0, 0x07, 0xff, 0xe0, 0x0f, 0xff, 0xf0, 0x1f, 0xff, 0xf8, 0x3f, 0xff, 0xfc, 0x7f, 0xff, 
+	0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7e, 0xff, 0x7e, 
+	0x3c, 0xff, 0x3c, 0x00, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 0xff, 0x00, 0x00, 
+	0x7e, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x18, 0x00
+};
+
 // Arrow directions
 enum Arrow24Direction {
   ARROW24_UP,
@@ -108,6 +117,48 @@ inline void drawReceptor24(Arrow24Direction dir, int cx, int cy) {
     for (uint8_t x = 0; x < w; ++x) {
       uint16_t byteIndex = y * bytesPerRow + (x / 8);
       uint8_t b = pgm_read_byte(&epd_bitmap_FINAL_RECEPTOR[byteIndex]);
+      bool on = b & (0x80 >> (x & 0x07));
+      if (!on) continue;
+
+      uint8_t rx, ry;
+      switch (dir) {
+        case ARROW24_UP:    // 0 degrees
+          rx = x;
+          ry = y;
+          break;
+        case ARROW24_LEFT: // 90 degrees
+          rx = y;
+          ry = (h - 1) - x;
+          break;
+        case ARROW24_DOWN:  // 180 degrees
+          rx = (w - 1) - x;
+          ry = (h - 1) - y;
+          break;
+        case ARROW24_RIGHT:  // 270 degrees
+        default:
+          rx = (w - 1) - y;
+          ry = x;
+          break;
+      }
+
+      int16_t dx = cx - (w / 2) + rx;
+      int16_t dy = cy - (h / 2) + ry;
+      display.drawPixel(dx, dy, WHITE);
+    }
+  }
+}
+
+// Helper to draw a 24x24 filled receptor arrow centered at (cx, cy)
+// using the same rotation logic as drawArrow24.
+inline void drawFilledReceptor24(Arrow24Direction dir, int cx, int cy) {
+  const uint8_t w = 24;
+  const uint8_t h = 24;
+  const uint8_t bytesPerRow = (w + 7) / 8; // 3
+
+  for (uint8_t y = 0; y < h; ++y) {
+    for (uint8_t x = 0; x < w; ++x) {
+      uint16_t byteIndex = y * bytesPerRow + (x / 8);
+      uint8_t b = pgm_read_byte(&epd_bitmap_FILLED_RECEPTOR[byteIndex]);
       bool on = b & (0x80 >> (x & 0x07));
       if (!on) continue;
 
