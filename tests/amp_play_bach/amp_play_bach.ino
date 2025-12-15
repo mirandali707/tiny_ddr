@@ -11,7 +11,6 @@
 // warranty is provided, and users accept all liability.
 //
 
-#include "pins.h"
 #include <I2S.h>
 
 #define data 2 // D8; DIN
