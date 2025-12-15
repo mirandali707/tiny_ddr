@@ -24,8 +24,15 @@ volatile bool arrowUpdatePending = false;
 // Bits (LSB first) match order: 0=left, 1=down, 2=up, 3=right.
 volatile uint8_t fsrPressedMask = 0;
 
-// Game state flag shared between cores: false = show start screen, true = play game.
-volatile bool gameStarted = false;
+// Game stage shared between cores:
+// 0 = start screen, 1 = "ready?", 2 = "here we go!", 3 = playing.
+enum GameStage : uint8_t {
+  STAGE_START = 0,
+  STAGE_READY = 1,
+  STAGE_GO    = 2,
+  STAGE_PLAYING = 3
+};
+volatile GameStage gameStage = STAGE_START;
 
 // Alias generated arrays to match amp_play_bach naming
 #define pitches bach_pitches
@@ -174,31 +181,51 @@ void core1_entry() {
   unsigned long lastFrameMs = millis();
 
   for (;;) {
-    // While the game hasn't started yet, show a simple start screen.
-    if (!gameStarted) {
+    // Handle non-playing stages ("start", "ready?", "here we go!") on the OLED.
+    GameStage stageSnapshot = gameStage; // read volatile once
+    if (stageSnapshot != STAGE_PLAYING) {
       display.clearDisplay();
       display.setTextColor(WHITE);
 
-      // Title: "tiny ddr" (lowercase), centered.
-      const char *title = "tiny ddr";
-      display.setTextSize(2);
       int16_t bx, by;
       uint16_t bw, bh;
-      display.getTextBounds(title, 0, 0, &bx, &by, &bw, &bh);
-      int16_t titleX = (SCREEN_WIDTH - (int16_t)bw) / 2;
-      int16_t titleY = (SCREEN_HEIGHT / 2) - (int16_t)bh;
-      display.setCursor(titleX, titleY);
-      display.print(title);
 
-      // Subtitle: "press any key to begin", if it fits.
-      const char *subtitle = "press any key 2 begin";
-      display.setTextSize(1);
-      display.getTextBounds(subtitle, 0, 0, &bx, &by, &bw, &bh);
-      if (bw <= SCREEN_WIDTH) {
-        int16_t subX = (SCREEN_WIDTH - (int16_t)bw) / 2;
-        int16_t subY = (SCREEN_HEIGHT / 2) + 8;
-        display.setCursor(subX, subY);
-        display.print(subtitle);
+      if (stageSnapshot == STAGE_START) {
+        // Title: "tiny ddr" (lowercase), centered.
+        const char *title = "tiny ddr";
+        display.setTextSize(2);
+        display.getTextBounds(title, 0, 0, &bx, &by, &bw, &bh);
+        int16_t titleX = (SCREEN_WIDTH - (int16_t)bw) / 2;
+        int16_t titleY = (SCREEN_HEIGHT / 2) - (int16_t)bh;
+        display.setCursor(titleX, titleY);
+        display.print(title);
+
+        // Subtitle: "press any key 2 begin", if it fits.
+        const char *subtitle = "press any key 2 begin";
+        display.setTextSize(1);
+        display.getTextBounds(subtitle, 0, 0, &bx, &by, &bw, &bh);
+        if (bw <= SCREEN_WIDTH) {
+          int16_t subX = (SCREEN_WIDTH - (int16_t)bw) / 2;
+          int16_t subY = (SCREEN_HEIGHT / 2) + 8;
+          display.setCursor(subX, subY);
+          display.print(subtitle);
+        }
+      } else if (stageSnapshot == STAGE_READY) {
+        const char *msg = "ready?";
+        display.setTextSize(2);
+        display.getTextBounds(msg, 0, 0, &bx, &by, &bw, &bh);
+        int16_t x = (SCREEN_WIDTH - (int16_t)bw) / 2;
+        int16_t y = (SCREEN_HEIGHT - (int16_t)bh) / 2;
+        display.setCursor(x, y);
+        display.print(msg);
+      } else if (stageSnapshot == STAGE_GO) {
+        const char *msg = "here we go!";
+        display.setTextSize(1); // smaller to help it fit
+        display.getTextBounds(msg, 0, 0, &bx, &by, &bw, &bh);
+        int16_t x = (SCREEN_WIDTH - (int16_t)bw) / 2;
+        int16_t y = (SCREEN_HEIGHT - (int16_t)bh) / 2;
+        display.setCursor(x, y);
+        display.print(msg);
       }
 
       display.display();
@@ -331,19 +358,38 @@ void setup() {
 }
 
 void loop() {
-  // One-time wait for any pad press before starting the game and music.
+  // One-time wait for any pad press and intro screens before starting the game and music.
   static bool hasStarted = false;
   if (!hasStarted) {
+    // First, wait until any key is pressed on the pad.
     while (true) {
       // Reuse existing helper to read FSRs, light NeoPixels, and update fsrPressedMask.
       updateFSRLEDs();
       if (fsrPressedMask != 0) {
-        hasStarted = true;
-        gameStarted = true;
         break;
       }
       delay(20);
     }
+
+    // Show "ready?" on the OLED for a fixed time.
+    gameStage = STAGE_READY;
+    unsigned long t0 = millis();
+    while (millis() - t0 < 1000) { // 1 second
+      updateFSRLEDs();
+      delay(10);
+    }
+
+    // Show "here we go!" on the OLED for a fixed time.
+    gameStage = STAGE_GO;
+    t0 = millis();
+    while (millis() - t0 < 1000) { // 1 second
+      updateFSRLEDs();
+      delay(10);
+    }
+
+    // Now transition into the actual gameplay.
+    gameStage = STAGE_PLAYING;
+    hasStarted = true;
   }
 
   float t=0,tend,duration,amp;
