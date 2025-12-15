@@ -20,6 +20,10 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire);
 volatile DDRArrow currentArrow = ARROW_UP;
 volatile bool arrowUpdatePending = false;
 
+// Shared state: FSR pressed mask from core 0 to core 1.
+// Bits (LSB first) match order: 0=left, 1=down, 2=up, 3=right.
+volatile uint8_t fsrPressedMask = 0;
+
 // Alias generated arrays to match amp_play_bach naming
 #define pitches bach_pitches
 #define notes   bach_notes
@@ -59,6 +63,17 @@ static Arrow24Direction mapArrow(DDRArrow a) {
   }
 }
 
+// Map Arrow24Direction to a small index [0..3] for arrays
+static int indexForDir(Arrow24Direction d) {
+  switch (d) {
+    case ARROW24_LEFT:  return 0;
+    case ARROW24_DOWN:  return 1;
+    case ARROW24_UP:    return 2;
+    case ARROW24_RIGHT: return 3;
+    default:            return 0;
+  }
+}
+
 // Map DDRArrow to its column center X coordinate
 static int columnXForArrow(DDRArrow a) {
   switch (a) {
@@ -82,6 +97,14 @@ static void updateFSRLEDs() {
   bool pressedLeft  = fsrLeft  > FSR_THRESHOLD;
   bool pressedDown  = fsrDown  > FSR_THRESHOLD;
   bool pressedRight = fsrRight > FSR_THRESHOLD;
+
+  // Update shared pressed mask for core 1 (OLED) to consume.
+  uint8_t mask = 0;
+  if (pressedLeft)  mask |= (1 << 0);
+  if (pressedUp)    mask |= (1 << 1); // down column
+  if (pressedDown)  mask |= (1 << 2); // up column
+  if (pressedRight) mask |= (1 << 3);
+  fsrPressedMask = mask;
 
   pixels.clear();
 
@@ -118,6 +141,10 @@ void core1_entry() {
   };
 
   static MovingArrow arrows[MAX_ONSCREEN_ARROWS];
+  // For controlling repeat rate of "hits" while an FSR is held.
+  // Order: left=0, down=1, up=2, right=3.
+  static unsigned long lastHitMs[4] = {0, 0, 0, 0};
+  const unsigned long HIT_INTERVAL_MS = 120; // min time between hits per direction
 
   auto spawnArrow = [&](DDRArrow a) {
     // Find a free slot
@@ -150,7 +177,6 @@ void core1_entry() {
       arrowUpdatePending = false;
       spawnArrow(a);
     }
-
     unsigned long nowMs = millis();
     float dt = (nowMs - lastFrameMs) / 1000.0f;
     if (dt < 0.0f) dt = 0.0f;
@@ -168,14 +194,61 @@ void core1_entry() {
       }
     }
 
+    // Handle FSR-driven "hits" while buttons are held.
+    // Bits in fsrPressedMask are: 0=left,1=down,2=up,3=right.
+    uint8_t maskSnapshot = fsrPressedMask; // read volatile once
+    for (int i = 0; i < 4; ++i) {
+      bool pressed = (maskSnapshot & (1 << i)) != 0;
+      if (!pressed) continue;
+      if ((nowMs - lastHitMs[i]) < HIT_INTERVAL_MS) continue;
+
+      // Map index -> DDRArrow
+      DDRArrow hitArrow;
+      switch (i) {
+        case 0: hitArrow = ARROW_LEFT;  break;
+        case 1: hitArrow = ARROW_DOWN;  break;
+        case 2: hitArrow = ARROW_UP;    break;
+        case 3: hitArrow = ARROW_RIGHT; break;
+        default: hitArrow = ARROW_UP;   break;
+      }
+
+      // Find the on-screen arrow of this type closest to the receptor
+      int bestIndex = -1;
+      float bestDist = 1e9f;
+      for (int j = 0; j < MAX_ONSCREEN_ARROWS; ++j) {
+        if (!arrows[j].active) continue;
+        if (arrows[j].type != hitArrow) continue;
+        float dy = arrows[j].y - RECEPTOR_CENTER_Y;
+        float dist = dy < 0 ? -dy : dy; // fabs without <cmath>
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIndex = j;
+        }
+      }
+
+      // Deactivate the best-matching arrow, if any
+      if (bestIndex >= 0) {
+        arrows[bestIndex].active = false;
+      }
+
+      lastHitMs[i] = nowMs;
+    }
+
     // Render frame
     display.clearDisplay();
 
-    // Always draw receptors at the top of the screen in their columns
-    drawReceptor24(ARROW24_LEFT,  ARROW_COL_LEFT_X,  RECEPTOR_CENTER_Y);
-    drawReceptor24(ARROW24_DOWN,  ARROW_COL_DOWN_X,  RECEPTOR_CENTER_Y);
-    drawReceptor24(ARROW24_UP,    ARROW_COL_UP_X,    RECEPTOR_CENTER_Y);
-    drawReceptor24(ARROW24_RIGHT, ARROW_COL_RIGHT_X, RECEPTOR_CENTER_Y);
+    // Always draw receptors at the top of the screen in their columns.
+    // If FSR is currently held, draw them filled; otherwise hollow.
+    Arrow24Direction dirs[4] = {ARROW24_LEFT, ARROW24_DOWN, ARROW24_UP, ARROW24_RIGHT};
+    int xs[4] = {ARROW_COL_LEFT_X, ARROW_COL_DOWN_X, ARROW_COL_UP_X, ARROW_COL_RIGHT_X};
+    for (int i = 0; i < 4; ++i) {
+      bool pressed = (maskSnapshot & (1 << i)) != 0;
+      if (pressed) {
+        drawFilledReceptor24(dirs[i], xs[i], RECEPTOR_CENTER_Y);
+      } else {
+        drawReceptor24(dirs[i], xs[i], RECEPTOR_CENTER_Y);
+      }
+    }
 
     // Draw all active moving arrows
     for (int i = 0; i < MAX_ONSCREEN_ARROWS; ++i) {
