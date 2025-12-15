@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <Adafruit_NeoPixel.h>
 #include <I2S.h>
 
 #ifdef ARDUINO_ARCH_RP2040
@@ -31,6 +32,13 @@ volatile bool arrowUpdatePending = false;
 #define note_length 0.18
 I2S i2s(OUTPUT);
 
+// NeoPixel setup (4 pixels: up, left, down, right)
+#define NUMPIXELS 4
+Adafruit_NeoPixel pixels(NUMPIXELS, neopixel, NEO_GRB + NEO_KHZ800);
+
+// FSR threshold to consider an arrow "pressed"
+const int FSR_THRESHOLD = 200;
+
 // Map DDRArrow values to the 24px arrow helper
 static Arrow24Direction mapArrow(DDRArrow a) {
   switch (a) {
@@ -40,6 +48,44 @@ static Arrow24Direction mapArrow(DDRArrow a) {
     case ARROW_RIGHT: return ARROW24_RIGHT;
     default:          return ARROW24_UP;
   }
+}
+
+// Poll FSRs and light corresponding NeoPixels.
+// NeoPixel order: 0=up, 1=left, 2=down, 3=right.
+static void updateFSRLEDs() {
+  int fsrUp    = analogRead(up);
+  int fsrLeft  = analogRead(left);
+  int fsrDown  = analogRead(down);
+  int fsrRight = analogRead(right);
+
+  bool pressedUp    = fsrUp    > FSR_THRESHOLD;
+  bool pressedLeft  = fsrLeft  > FSR_THRESHOLD;
+  bool pressedDown  = fsrDown  > FSR_THRESHOLD;
+  bool pressedRight = fsrRight > FSR_THRESHOLD;
+
+  pixels.clear();
+
+  // Down (pink)
+  if (pressedDown) {
+    pixels.setPixelColor(0, pixels.Color(255, 0, 128));
+  }
+
+  // Left (blue)
+  if (pressedLeft) {
+    pixels.setPixelColor(1, pixels.Color(0, 0, 255));
+  }
+
+  // Up (pink)
+  if (pressedUp) {
+    pixels.setPixelColor(2, pixels.Color(255, 0, 128));
+  }
+
+  // Right (blue)
+  if (pressedRight) {
+    pixels.setPixelColor(3, pixels.Color(0, 0, 255));
+  }
+
+  pixels.show();
 }
 
 #ifdef ARDUINO_ARCH_RP2040
@@ -71,6 +117,11 @@ void core1_entry() {
 void setup() {
   Serial.begin(115200);
 
+  // Initialize NeoPixels
+  pixels.begin();
+  pixels.clear();
+  pixels.show();
+
 #ifdef ARDUINO_ARCH_RP2040
   // Launch dedicated OLED loop on core 1
   multicore_launch_core1(core1_entry);
@@ -96,6 +147,7 @@ void loop() {
   float t=0,tend,duration,amp;
   float dt = 1/sample_rate;
   int16_t sample;
+  static unsigned long sampleCounter = 0;
   //
   // loop over notes (now structurally identical to amp_play_bach)
   //
@@ -129,6 +181,12 @@ void loop() {
       //
       i2s.write(sample);
       i2s.write(sample);
+
+      // Periodically poll FSRs and update NeoPixels without
+      // disturbing the audio timing too much.
+      if ((sampleCounter++ % 200) == 0) {
+        updateFSRLEDs();
+      }
     }
   }
 }
