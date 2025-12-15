@@ -24,6 +24,9 @@ volatile bool arrowUpdatePending = false;
 // Bits (LSB first) match order: 0=left, 1=down, 2=up, 3=right.
 volatile uint8_t fsrPressedMask = 0;
 
+// Game state flag shared between cores: false = show start screen, true = play game.
+volatile bool gameStarted = false;
+
 // Alias generated arrays to match amp_play_bach naming
 #define pitches bach_pitches
 #define notes   bach_notes
@@ -171,6 +174,38 @@ void core1_entry() {
   unsigned long lastFrameMs = millis();
 
   for (;;) {
+    // While the game hasn't started yet, show a simple start screen.
+    if (!gameStarted) {
+      display.clearDisplay();
+      display.setTextColor(WHITE);
+
+      // Title: "tiny ddr" (lowercase), centered.
+      const char *title = "tiny ddr";
+      display.setTextSize(2);
+      int16_t bx, by;
+      uint16_t bw, bh;
+      display.getTextBounds(title, 0, 0, &bx, &by, &bw, &bh);
+      int16_t titleX = (SCREEN_WIDTH - (int16_t)bw) / 2;
+      int16_t titleY = (SCREEN_HEIGHT / 2) - (int16_t)bh;
+      display.setCursor(titleX, titleY);
+      display.print(title);
+
+      // Subtitle: "press any key to begin", if it fits.
+      const char *subtitle = "press any key 2 begin";
+      display.setTextSize(1);
+      display.getTextBounds(subtitle, 0, 0, &bx, &by, &bw, &bh);
+      if (bw <= SCREEN_WIDTH) {
+        int16_t subX = (SCREEN_WIDTH - (int16_t)bw) / 2;
+        int16_t subY = (SCREEN_HEIGHT / 2) + 8;
+        display.setCursor(subX, subY);
+        display.print(subtitle);
+      }
+
+      display.display();
+      delay(30);
+      continue;
+    }
+
     // Check for newly requested arrows from core 0
     if (arrowUpdatePending) {
       DDRArrow a = currentArrow;
@@ -296,6 +331,21 @@ void setup() {
 }
 
 void loop() {
+  // One-time wait for any pad press before starting the game and music.
+  static bool hasStarted = false;
+  if (!hasStarted) {
+    while (true) {
+      // Reuse existing helper to read FSRs, light NeoPixels, and update fsrPressedMask.
+      updateFSRLEDs();
+      if (fsrPressedMask != 0) {
+        hasStarted = true;
+        gameStarted = true;
+        break;
+      }
+      delay(20);
+    }
+  }
+
   float t=0,tend,duration,amp;
   float dt = 1/sample_rate;
   int16_t sample;
